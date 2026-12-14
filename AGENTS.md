@@ -16,7 +16,7 @@ This repository provides a Docker-based GitHub Action that deploys temporary Fly
 
 1. Read pull request metadata from `/github/workflow/event.json`.
 2. Require the pull request number in the app name as a safety guard.
-3. On `pull_request.closed`, destroy the Fly app and exit cleanly.
+3. On `pull_request.closed`, destroy the Fly app and exit cleanly. A missing app is not an error; any other destroy failure must fail the step.
 4. Otherwise, create app if missing, apply optional secrets/postgres, deploy, and emit outputs.
 
 ## Change Rules

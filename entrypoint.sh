@@ -37,8 +37,20 @@ fi
 
 # PR was closed - remove the Fly app if one exists and exit.
 if [ "$EVENT_TYPE" = "closed" ]; then
-  flyctl apps destroy "$app" -y || true
-  exit 0
+  if destroy_output=$(flyctl apps destroy "$app" -y 2>&1); then
+    printf '%s\n' "$destroy_output"
+    exit 0
+  fi
+  printf '%s\n' "$destroy_output"
+  # A missing app is fine: the PR may have closed before its first deploy, or
+  # the app was already destroyed. Anything else (auth, network, API errors)
+  # means the app may still be running, so fail the step.
+  if printf '%s' "$destroy_output" | grep -qi -e 'app not found' -e 'could not find app'; then
+    echo "App $app does not exist, nothing to destroy."
+    exit 0
+  fi
+  echo "Failed to destroy app $app. It may still exist and be running."
+  exit 1
 fi
 
 # Deploy the Fly app, creating it first if needed.

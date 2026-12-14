@@ -79,6 +79,10 @@ jobs:
         uses: superfly/fly-pr-review-apps@1.5.0
 ```
 
+## Destroying the app when the PR closes
+
+When the pull request closes, the action runs `flyctl apps destroy` on the review app. If the app doesn't exist (for example, the PR closed before its first deploy), the step succeeds. If the destroy fails for any other reason, such as an invalid token or an API error, the step fails so you know the app may still be running.
+
 ## Cleaning up GitHub environments
 
 This action will destroy the Fly app, but it will not destroy the GitHub environment, so those will hang around in the GitHub UI. If this is bothersome, use an action like `strumwolf/delete-deployment-environment` to delete the environment when the PR is closed.
