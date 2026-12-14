@@ -74,15 +74,16 @@ fly_app_status() {
 
 # PR was closed - remove the Fly app if one exists and exit.
 if [ "$EVENT_TYPE" = "closed" ]; then
-  fly_token="${FLY_ACCESS_TOKEN:-$FLY_API_TOKEN}"
-  if [ -z "$fly_token" ]; then
-    # Closes of fork and Dependabot PRs run without secrets. Those PRs could
-    # not have deployed an app either, so there is nothing to destroy.
-    echo "::warning::FLY_API_TOKEN is not set, skipping destroy of app $app."
+  if flyctl apps destroy "$app" -y; then
     exit 0
   fi
 
-  if flyctl apps destroy "$app" -y; then
+  fly_token="${FLY_ACCESS_TOKEN:-$FLY_API_TOKEN}"
+  if [ -z "$fly_token" ]; then
+    # Closes of fork and Dependabot PRs run without secrets, so the destroy
+    # fails and there is no token to check the app with. Keep the step green,
+    # as before, but say that an app may be left behind.
+    echo "::warning::FLY_API_TOKEN is not set, so app $app could not be destroyed or checked. If this pull request deployed a review app, destroy it manually."
     exit 0
   fi
 

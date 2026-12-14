@@ -85,7 +85,7 @@ When the pull request closes, the action runs `flyctl apps destroy` on the revie
 
 - If the destroy fails, the action asks the Fly Machines API whether the app exists. If the app doesn't exist (for example, the PR closed before its first deploy), the step succeeds.
 - If the destroy fails and the app is still there, or the lookup itself fails (invalid token, no access to the app, network or API error), the step fails so you know the app may still be running.
-- If `FLY_API_TOKEN` is not set, which is the case when a fork or Dependabot pull request closes, the action logs a warning and skips the destroy.
+- If `FLY_API_TOKEN` is not set, which is the case when a fork or Dependabot pull request closes, the destroy can't succeed and the app can't be checked. The step logs a warning and still succeeds. If such a pull request did get a review app, for example from a `/preview` comment run that had access to secrets, destroy that app manually.
 
 Because a failed destroy fails the step, later steps in the same job are skipped by default. If the job has steps that should still run when a pull request closes, such as destroying a second app or deleting the GitHub environment, give them an `if:` that runs on close regardless, as in the examples below.
 
