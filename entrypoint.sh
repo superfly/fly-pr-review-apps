@@ -35,21 +35,68 @@ if ! printf '%s' "$app" | grep -q "$PR_NUMBER"; then
   exit 1
 fi
 
+# Print the Authorization header value flyctl would send to the Machines API
+# for the given token: macaroons (fm1r_, fm1a_, fm2_) go under the FlyV1 scheme,
+# anything else under Bearer. The token may already carry a scheme and may be a
+# comma-separated list.
+fly_auth_header() {
+  tokens=$(printf '%s' "$1" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+  while :; do
+    case "$tokens" in
+      [Bb][Ee][Aa][Rr][Ee][Rr]\ * | [Ff][Ll][Yy][Vv]1\ *)
+        tokens=$(printf '%s' "${tokens#* }" | sed -e 's/^[[:space:]]*//')
+        ;;
+      *) break ;;
+    esac
+  done
+  macaroons=""
+  others=""
+  old_ifs=$IFS
+  IFS=,
+  set -f
+  for tok in $tokens; do
+    tok=$(printf '%s' "$tok" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    case "$tok" in
+      fm1r_* | fm1a_* | fm2_*) macaroons="${macaroons:+$macaroons,}$tok" ;;
+      *) others="${others:+$others,}$tok" ;;
+    esac
+  done
+  set +f
+  IFS=$old_ifs
+  if [ -n "$macaroons" ]; then
+    printf 'FlyV1 %s' "$macaroons"
+  else
+    printf 'Bearer %s' "$others"
+  fi
+}
+
 # PR was closed - remove the Fly app if one exists and exit.
 if [ "$EVENT_TYPE" = "closed" ]; then
-  if destroy_output=$(flyctl apps destroy "$app" -y 2>&1); then
-    printf '%s\n' "$destroy_output"
+  fly_token="${FLY_ACCESS_TOKEN:-$FLY_API_TOKEN}"
+  if [ -z "$fly_token" ]; then
+    # Closes of fork and Dependabot PRs run without secrets. Those PRs could
+    # not have deployed an app either, so there is nothing to destroy.
+    echo "::warning::FLY_API_TOKEN is not set, skipping destroy of app $app."
     exit 0
   fi
-  printf '%s\n' "$destroy_output"
-  # A missing app is fine: the PR may have closed before its first deploy, or
-  # the app was already destroyed. Anything else (auth, network, API errors)
-  # means the app may still be running, so fail the step.
-  if printf '%s' "$destroy_output" | grep -qi -e 'app not found' -e 'could not find app'; then
+
+  if flyctl apps destroy "$app" -y; then
+    exit 0
+  fi
+
+  # The destroy failed. Ask the Machines API whether the app exists and decide
+  # from the HTTP status alone: only a 404 means there is nothing left to
+  # destroy. Anything else (the app is still there, auth or network errors)
+  # fails the step, because the app may still be running.
+  api="${FLY_FLAPS_BASE_URL:-https://api.machines.dev}"
+  status=$(curl -s -o /dev/null --max-time 30 -w '%{http_code}' \
+    -H "Authorization: $(fly_auth_header "$fly_token")" \
+    "${api%/}/v1/apps/$app") || status=000
+  if [ "$status" = "404" ]; then
     echo "App $app does not exist, nothing to destroy."
     exit 0
   fi
-  echo "Failed to destroy app $app. It may still exist and be running."
+  echo "::error::Failed to destroy app $app (app lookup returned HTTP $status). It may still exist and be running."
   exit 1
 fi
 
