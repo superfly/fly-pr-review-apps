@@ -35,10 +35,88 @@ if ! printf '%s' "$app" | grep -q "$PR_NUMBER"; then
   exit 1
 fi
 
+# Split a Fly token the way flyctl does into fly_macaroons (fm1r_, fm1a_, fm2_)
+# and fly_others (OAuth and personal access tokens). The token may already
+# carry a "FlyV1" or "Bearer" scheme and may be a comma-separated list.
+fly_split_tokens() {
+  tokens=$(printf '%s' "$1" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+  while :; do
+    case "$tokens" in
+      [Bb][Ee][Aa][Rr][Ee][Rr]\ * | [Ff][Ll][Yy][Vv]1\ *)
+        tokens=$(printf '%s' "${tokens#* }" | sed -e 's/^[[:space:]]*//')
+        ;;
+      *) break ;;
+    esac
+  done
+  fly_macaroons=""
+  fly_others=""
+  old_ifs=$IFS
+  IFS=,
+  set -f
+  for tok in $tokens; do
+    tok=$(printf '%s' "$tok" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    case "$tok" in
+      fm1r_* | fm1a_* | fm2_*) fly_macaroons="${fly_macaroons:+$fly_macaroons,}$tok" ;;
+      *) fly_others="${fly_others:+$fly_others,}$tok" ;;
+    esac
+  done
+  set +f
+  IFS=$old_ifs
+}
+
+# Print the HTTP status of the Machines API lookup of $app, authenticating
+# with the Authorization header value in $1. The header goes to curl on stdin
+# so the token never appears on a command line.
+fly_app_status() {
+  printf 'Authorization: %s' "$1" |
+    curl -s -o /dev/null --max-time 30 --retry 3 -w '%{http_code}' -H @- "$fly_api/v1/apps/$app"
+}
+
 # PR was closed - remove the Fly app if one exists and exit.
 if [ "$EVENT_TYPE" = "closed" ]; then
-  flyctl apps destroy "$app" -y || true
-  exit 0
+  if flyctl apps destroy "$app" -y; then
+    exit 0
+  fi
+
+  fly_token="${FLY_ACCESS_TOKEN:-$FLY_API_TOKEN}"
+  if [ -z "$fly_token" ]; then
+    # Closes of fork and Dependabot PRs run without secrets, so the destroy
+    # fails and there is no token to check the app with. Keep the step green,
+    # as before, but say that an app may be left behind.
+    echo "::warning::FLY_API_TOKEN is not set, so app $app could not be destroyed or checked. If this pull request deployed a review app, destroy it manually."
+    exit 0
+  fi
+
+  # The destroy failed. Ask the Machines API whether the app exists and decide
+  # from the HTTP status alone: only a 404 means there is nothing left to
+  # destroy. Anything else (the app is still there, auth or network errors)
+  # fails the step, because the app may still be running.
+  case "$app" in
+    *[!a-z0-9-]*)
+      # Not a valid Fly app name, and not safe to put in a URL path.
+      echo "::error::Failed to destroy app $app."
+      exit 1
+      ;;
+  esac
+  # Like flyctl, use only the scheme and host of FLY_FLAPS_BASE_URL.
+  fly_api=$(printf '%s' "${FLY_FLAPS_BASE_URL:-https://api.machines.dev}" | sed -e 's#^\([a-zA-Z][a-zA-Z0-9+.-]*://[^/?#]*\).*#\1#')
+  fly_split_tokens "$fly_token"
+  if [ -n "$fly_macaroons" ]; then
+    status=$(fly_app_status "FlyV1 $fly_macaroons") || status=000
+    # flyctl can refresh a stale macaroon discharge using an OAuth token from
+    # the same list; fall back to that token before giving up.
+    if [ "$status" = "401" ] && [ -n "$fly_others" ]; then
+      status=$(fly_app_status "Bearer $fly_others") || status=000
+    fi
+  else
+    status=$(fly_app_status "Bearer $fly_others") || status=000
+  fi
+  if [ "$status" = "404" ]; then
+    echo "App $app does not exist, nothing to destroy."
+    exit 0
+  fi
+  echo "::error::Failed to destroy app $app (app lookup returned HTTP $status). It may still exist and be running."
+  exit 1
 fi
 
 # Deploy the Fly app, creating it first if needed.
