@@ -9,7 +9,7 @@ runs:
   image: "Dockerfile"
 inputs:
   name:
-    description: Fly app name
+    description: Fly app name; must include pr-{number} as a hyphen-separated component
   image:
     description: Optional pre-existing Docker image to use
   config:

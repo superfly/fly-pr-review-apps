@@ -10,10 +10,12 @@ fi
 
 # Support both pull_request (.number) and issue_comment (.issue.number) events
 PR_NUMBER=$(jq -r '.number // .issue.number' /github/workflow/event.json)
-if [ -z "$PR_NUMBER" ] || [ "$PR_NUMBER" = "null" ]; then
-  echo "Could not determine PR number. This action supports pull_request and issue_comment events."
-  exit 1
-fi
+case "$PR_NUMBER" in
+  ''|*[!0-9]*)
+    echo "Could not determine PR number. This action supports pull_request and issue_comment events."
+    exit 1
+    ;;
+esac
 
 GITHUB_REPOSITORY_NAME=${GITHUB_REPOSITORY#"$GITHUB_REPOSITORY_OWNER"/}
 EVENT_TYPE=$(jq -r .action /github/workflow/event.json)
@@ -30,10 +32,13 @@ org="${INPUT_ORG:-${FLY_ORG:-personal}}"
 image="$INPUT_IMAGE"
 config="${INPUT_CONFIG:-fly.toml}"
 
-if ! printf '%s' "$app" | grep -q "$PR_NUMBER"; then
-  echo "For safety, this action requires the app's name to contain the PR number."
-  exit 1
-fi
+case "-$app-" in
+  *"-pr-$PR_NUMBER-"*) ;;
+  *)
+    echo "For safety, this action requires the app's name to contain pr-$PR_NUMBER as a hyphen-separated component."
+    exit 1
+    ;;
+esac
 
 # PR was closed - remove the Fly app if one exists and exit.
 if [ "$EVENT_TYPE" = "closed" ]; then
