@@ -10,7 +10,7 @@ If you have an existing `fly.toml` in your repo, this action will copy it with a
 
 | name       | description                                                                                                                                                                                              |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`     | The name of the Fly app. Alternatively, set the env `FLY_APP`. For safety, must include the PR number. Example: `myapp-pr-${{ github.event.number }}`. Defaults to `pr-{number}-{repo_org}-{repo_name}`. |
+| `name`     | The name of the Fly app. For safety, it must include `pr-{number}` as a hyphen-separated component. Example: `myapp-pr-${{ github.event.number }}`. Defaults to `pr-{number}-{repo_org}-{repo_name}`. Existing custom names without this component must be renamed or cleaned up manually. |
 | `image`    | Optional pre-existing Docker image to use                                                                                                                                                                |
 | `config`   | Optional path to a custom Fly toml config. Config path should be relative to `path` parameter, if specified.                                                                                             |
 | `region`   | Which Fly region to run the app in. Alternatively, set the env `FLY_REGION`. Defaults to `iad`.                                                                                                          |
