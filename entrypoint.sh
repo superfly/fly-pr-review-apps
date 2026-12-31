@@ -76,7 +76,10 @@ fi
 
 # Attach postgres cluster to the app if specified.
 if [ -n "$INPUT_POSTGRES" ]; then
-  flyctl postgres attach "$INPUT_POSTGRES" --app "$app" || true
+  # flyctl prints the new DATABASE_URL, password included, on a successful
+  # attach. Redact the password so it does not end up in the workflow log.
+  flyctl postgres attach "$INPUT_POSTGRES" --app "$app" 2>&1 |
+    sed -e 's#\(://[^:/@[:space:]]*\):[^@[:space:]]*@#\1:***@#g' || true
 fi
 
 # Trigger the deploy of the new version.
