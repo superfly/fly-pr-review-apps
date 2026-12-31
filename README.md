@@ -79,6 +79,16 @@ jobs:
         uses: superfly/fly-pr-review-apps@1.5.0
 ```
 
+## Destroying the app when the PR closes
+
+When the pull request closes, the action runs `flyctl apps destroy` on the review app.
+
+- If the destroy fails, the action asks the Fly Machines API whether the app exists. If the app doesn't exist (for example, the PR closed before its first deploy), the step succeeds.
+- If the destroy fails and the app is still there, or the lookup itself fails (invalid token, no access to the app, network or API error), the step fails so you know the app may still be running.
+- If `FLY_API_TOKEN` is not set, which is the case when a fork or Dependabot pull request closes, the destroy can't succeed and the app can't be checked. The step logs a warning and still succeeds. If such a pull request did get a review app, for example from a `/preview` comment run that had access to secrets, destroy that app manually.
+
+Because a failed destroy fails the step, later steps in the same job are skipped by default. If the job has steps that should still run when a pull request closes, such as destroying a second app or deleting the GitHub environment, give them an `if:` that runs on close regardless, as in the examples below.
+
 ## Cleaning up GitHub environments
 
 This action will destroy the Fly app, but it will not destroy the GitHub environment, so those will hang around in the GitHub UI. If this is bothersome, use an action like `strumwolf/delete-deployment-environment` to delete the environment when the PR is closed.
@@ -108,7 +118,8 @@ jobs:
 
       - name: Clean up GitHub environment
         uses: strumwolf/delete-deployment-environment@v2
-        if: ${{ github.event.action == 'closed' }}
+        # always() so the environment is cleaned up even if the destroy step failed.
+        if: ${{ always() && github.event.action == 'closed' }}
         with:
           # ⚠️ The provided token needs permission for admin write:org
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -153,6 +164,8 @@ steps:
 
   - name: Deploy app
     id: deploy
+    # On close, still destroy this app if destroying redis failed.
+    if: ${{ success() || github.event.action == 'closed' }}
     uses: superfly/fly-pr-review-apps@1.5.0
     with:
       name: pr-${{ github.event.number }}-myapp-app
